@@ -32,6 +32,8 @@ def main() -> None:
         env_name = "OPENROUTER_API_KEY"
     elif "generativelanguage.googleapis.com" in url_lower or "gemini" in url_lower:
         env_name = "GEMINI_API_KEY"
+    elif "github" in url_lower:
+        env_name = "GITHUB_API_KEY"
     else:
         env_name = "GROQ_API_KEY"
     

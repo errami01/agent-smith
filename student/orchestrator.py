@@ -91,9 +91,14 @@ class Orchestrator:
 
             # Check for termination
             if "FINAL_ANSWER_TRIGGERED:" in observation:
-                success = True
-                final_solution = observation.split("FINAL_ANSWER_TRIGGERED:")[1].strip()
-                break
+                candidate = observation.split("FINAL_ANSWER_TRIGGERED:", 1)[1].strip()
+                if not candidate:
+                    observation = "Error: Empty final_answer. Edit the repository files and verify tests before calling final_answer(get_patch())."
+                    step_metrics.sandbox_output = observation
+                else:
+                    success = True
+                    final_solution = candidate
+                    break
 
             # 4. Feed back to loop
             messages.append({"role": "assistant", "content": step_metrics.llm_output})
