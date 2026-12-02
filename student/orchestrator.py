@@ -1,7 +1,7 @@
 import re
 import time
-from typing import List, Dict, Any, Optional
-from student.schema import SolutionOutput, StepMetrics, MBPPTaskInput
+from typing import List, Optional, Tuple
+from student.schema import SolutionOutput, StepMetrics
 from student.sandbox import Sandbox
 from student.llm_client import LLMClient
 
@@ -22,19 +22,36 @@ class Orchestrator:
         tool_manual = self.sandbox.get_tool_manual()
         self.full_system_prompt = f"{system_prompt}\n\n{tool_manual}"
 
-    def _extract_code(self, text: str) -> Optional[str]:
+    def _extract_code(self, text: str) -> Tuple[Optional[str], Optional[str]]:
         """Extracts Python code from various formats."""
         # 1. Standard Markdown blocks
         match = re.search(r"```python\n(.*?)\n```", text, re.DOTALL)
         if match:
-            return match.group(1)
+            return match.group(1), None
         
         # 2. Custom tags mentioned
         match = re.search(r"<code>(.*?)</code>", text, re.DOTALL)
         if match:
-            return match.group(1)
-            
-        return None
+            return match.group(1), None
+
+        # 3. Malformed: missing 'python' language tag
+        match = re.search(r"```\s*\n(.*?)\n```", text, re.DOTALL)
+        if match:
+            return match.group(1), (
+                "Warning: Code block was malformed (missing 'python' tag), "
+                "but was interpreted anyway. Always use ```python ... ```."
+            )
+
+        # 4. Malformed: unclosed ```python block
+        match = re.search(r"```(?:python)?\s*\n(.+)", text, re.DOTALL)
+        if match:
+           return match.group(1).strip(), (
+                "Warning: Code block was malformed (missing closing ```), "
+                "but was interpreted anyway. Always close blocks with ```."
+            ) 
+
+        return None, None
+
     def _truncate_observation(self, text: str, max_chars: int = 5000) -> str:
         """Truncates overly long tool outputs (head + tail) to save tokens."""
         if len(text) <= max_chars or "FINAL_ANSWER_TRIGGERED:" in text:
@@ -67,7 +84,7 @@ class Orchestrator:
             step_metrics = self.llm.request(messages, i)
             print(f"llm:\n{step_metrics.llm_output}")
             # 2. Extract Code
-            code = self._extract_code(step_metrics.llm_output)
+            code, format_warning = self._extract_code(step_metrics.llm_output)
             print(f"Extracted code: \n{code}")
             step_metrics.sandbox_input = code or ""
             
@@ -85,6 +102,8 @@ class Orchestrator:
             if not observation.strip():
                 observation = "Code executed with no output. Print test results or call final_answer(solution) to submit."
             observation = self._truncate_observation(observation)
+            if format_warning:
+                observation = f"{format_warning}\n\n{observation}"
             print(f"Observations: \n {observation}")
             step_metrics.sandbox_output = observation
             steps.append(step_metrics)

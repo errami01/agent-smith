@@ -238,3 +238,30 @@ class SweBenchTools(Toolset):
         
         except Exception as e:
             return f"FAILED: {str(e)}"
+
+    @staticmethod
+    def search_function_or_class_definition_in_code(name: str) -> str:
+        safe_name = re.escape(name)
+        pattern = rf"^\s*(?:(?:async\s+)?def|class)\s+{safe_name}\s*[\(:]"
+        return SweBenchTools.search_code(pattern=pattern, file_pattern=r"\.py$")
+
+    @staticmethod
+    def find_references(name: str, filepath: str, line: int) -> str:
+        safe_name = re.escape(name)
+        real_path = os.path.realpath(filepath)
+
+        pattern = rf"\b{safe_name}\b"
+        code = SweBenchTools.search_code(pattern=pattern, file_pattern=r"\.py$")
+        if code == "No matches found." or code.startswith("Search error:"):
+            return code
+
+        results = []
+        for entry in code.splitlines():
+            loc = entry.split(" ", 1)[0]
+            if ":" in loc:
+                matched_path, matched_line = loc.rsplit(":", 1)
+                if os.path.realpath(matched_path) == real_path and matched_line == str(line):
+                    continue
+            results.append(entry)
+
+        return "\n".join(results) if results else "No matches found."

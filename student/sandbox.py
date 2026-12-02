@@ -8,9 +8,11 @@ from types import ModuleType
 from student.schema import SandboxConfig
 from contextlib import AsyncExitStack
 from mcp import ClientSession, StdioServerParameters
+from mcp.client.streamable_http import streamablehttp_client
 from mcp.client.stdio import stdio_client
 import asyncio
 from student.tools import Toolset
+import shlex
 
 
 
@@ -25,8 +27,11 @@ class Sandbox:
             "__builtins__": __builtins__.copy(),
             "final_answer": self._final_answer_callback,
         }
+        for name in ("eval", "exec", "compile"):
+            self.namespace["__builtins__"].pop(name, None)
         # Override import in the namespace
         self.namespace["__builtins__"]["__import__"] = self._safe_import
+        self.namespace["__builtins__"]["open"] = self._safe_open
 
     def _final_answer_callback(self, answer: Any) -> None:
         print(f"FINAL_ANSWER_TRIGGERED: {answer}")
@@ -55,15 +60,37 @@ class Sandbox:
 
         return __import__(name, globals, locals, fromlist, level)
 
+    def _safe_open(self, file: str, *args, **kwargs):
+        real_path = os.path.realpath(file)
+
+        for path in self.config.allowed_directories:
+            allowed_dir = os.path.realpath(path)
+            if real_path.startswith(allowed_dir + os.sep):
+                return open(real_path, *args, **kwargs)
+        raise PermissionError(f"{file} is forbidden!")
+
+    class _SharedStream:
+        def __init__(self, shared_list: Any) -> None:
+            self.shared_list = shared_list
+
+        def write(self, text: str) -> int:
+            if text:
+                self.shared_list.append(text)
+            return len(text)
+
+        def flush(self) -> None:
+            pass
+
     def run_code(self, code: str) -> str:
         """Executes code and returns stdout/stderr string."""
         with multiprocessing.Manager() as manager:
             # We use a manager dict to capture the output and updated namespace
-            # result_dict = manager.dict()
+            shared_output = manager.list()
+            # We use a manager dict to capture the output and updated namespace
             parent_conn, child_conn = multiprocessing.Pipe()
             process = multiprocessing.Process(
                 target=self._execute_wrapper,
-                args=(code, child_conn, self.namespace)
+                args=(code, child_conn, self.namespace, shared_output)
             )
             process.start()
             # Close child end in parent
@@ -71,36 +98,43 @@ class Sandbox:
             process.join(timeout=self.config.max_execution_time_seconds)
             if process.is_alive():
                 process.terminate()
-                return "Error: Execution timed out."
-
-            # Update our persistent namespace with changes from the subprocess
-            # Note: Only picklable objects will be preserved
-            # new_ns = result_dict.get("namespace")
-            # if isinstance(new_ns, dict):
-            #     for key, value in new_ns.items():
-            #         if key != "__builtins__":
-            #             self.namespace[key] = value
+                process.join()
+                partial = "".join(shared_output)
+                return f"{partial}\nError: Execution timed out." if partial else "Error: Execution timed out."
 
             # Receive the output string from the child
             if parent_conn.poll():
                 return parent_conn.recv()
+            if process.exitcode and process.exitcode != 0:
+                partial = "".join(shared_output)
+                err = f"Error: Process terminated (exit code {process.exitcode}, possible memory limit exceeded)."
+                return f"{partial}\n{err}" if partial else err
             return "Error: No output received from sandbox."
 
     def _execute_wrapper(
         self,
         code: str,
         conn: Any,
-        current_ns: Dict[str, Any]
+        current_ns: Dict[str, Any],
+        shared_output: Any
     ) -> None:
-        buffer = io.StringIO()
-        sys.stdout = buffer
-        sys.stderr = buffer
+        stream = self._SharedStream(shared_output)
+        sys.stdout = stream
+        sys.stderr = stream
 
         try:
+            import resource
+            limit = self.config.max_memory_mb * 1024 * 1024
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        except (ImportError, ValueError):
+            pass
+
+        output = ""
+        try:
             exec(code, current_ns)
-            output = buffer.getvalue()
+            output = "".join(shared_output)
         except Exception:
-            output = buffer.getvalue() + traceback.format_exc()
+             output = "".join(shared_output) + traceback.format_exc()
         finally:
             sys.stdout = sys.__stdout__
             sys.stderr = sys.__stderr__
@@ -109,9 +143,17 @@ class Sandbox:
 
     def connect_mcp(self, server_script: str) -> None:
         """Synchronously connects to the MCP server."""
+        parts = shlex.split(server_script)
+        if len(parts) == 1:
+            command = sys.executable
+            args = parts
+        else:
+            command = sys.executable if parts[0] in ("python", "python3") else parts[0]
+            args = parts[1:]
+
         server_params = StdioServerParameters(
-            command=sys.executable,
-            args=[server_script],
+            command=command,
+            args=args,
             env=os.environ.copy()
         )
 
@@ -133,6 +175,17 @@ class Sandbox:
         self.session = await self.exit_stack.enter_async_context(ClientSession(read, write))
         
         # Initialize the connection protocol
+        await self.session.initialize()
+
+    def connect_mcp_server(self, url: str) -> None:
+        self.loop.run_until_complete(self._async_connect_server(url))
+        tools_result = self.loop.run_until_complete(self.session.list_tools())
+        for tool in getattr(tools_result, 'tools', tools_result):
+            self.namespace[tool.name] = self._create_tool_wrapper(tool.name)
+
+    async def _async_connect_server(self, url: str) -> None:
+        read, write, _ = await self.exit_stack.enter_async_context(streamablehttp_client(url))
+        self.session = await self.exit_stack.enter_async_context(ClientSession(read, write))
         await self.session.initialize()
 
     def _create_tool_wrapper(self, tool_name: str):
@@ -166,7 +219,8 @@ class Sandbox:
             # tool.name, tool.description, and tool.inputSchema are standard MCP fields
             desc = tool.description or "No description provided."
             manual += f"- {tool.name}(...): {desc}\n"
-            manual += f"  Parameters: {tool.input_schema.get('properties', {})}\n"
+            schema = getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", {})
+            manual += f"  Parameters: {schema.get('properties', {})}\n"
             
         manual += """\n- You MUST use keyword arguments when calling tools:
         Example: read_file(filepath="/testbed/main.py").
