@@ -112,7 +112,7 @@ def main() -> None:
         cleanup_workspace()
 
 def cleanup_workspace():
-    """Requirement: Clean up the environment after execution (Page 17)."""
+    """Requirement: Clean up the environment after execution"""
     print("Cleaning up workspace...")
     try:
         subprocess.run(["git", "reset", "--hard"], cwd="/testbed", check=True)

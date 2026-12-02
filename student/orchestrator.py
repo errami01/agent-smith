@@ -100,7 +100,7 @@ class Orchestrator:
             # 3. Execute in Sandbox (Observation)
             observation = self.sandbox.run_code(code)
             if not observation.strip():
-                observation = "Code executed with no output. Print test results or call final_answer(solution) to submit."
+                observation = "Code executed with no output. Run tests"
             observation = self._truncate_observation(observation)
             if format_warning:
                 observation = f"{format_warning}\n\n{observation}"
