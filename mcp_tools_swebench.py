@@ -1,10 +1,9 @@
-from mcp.server import MCPServer
+from mcp.server.fastmcp import FastMCP
 from student.tools import SweBenchTools
 from typing import Optional
-from mcp.server import MCPServer
 
 
-mcp = MCPServer("SweBenchTools")
+mcp = FastMCP("SweBenchTools")
 
 @mcp.tool()
 def read_file(filepath: str, start_line: int = 1, end_line: Optional[int] = None) -> str:
@@ -43,6 +42,17 @@ def run_command(command: str, workdir: str = f"/testbed"):
 def get_patch() -> str:
     """Retrieves the unified git diff of changes."""
     return SweBenchTools.get_patch()
+
+@mcp.tool()
+def search_function_or_class_definition_in_code(name: str) -> str:
+    """Find the definition of a function or a class."""
+    return SweBenchTools.search_function_or_class_definition_in_code(name)
+
+@mcp.tool()
+def find_references(name: str, filepath: str, line: int) -> str:
+    """Find all usages of a symbol (function or class)."""
+    return SweBenchTools.find_references(name, filepath, line)
+
 
 if __name__ == "__main__":
     mcp.run()

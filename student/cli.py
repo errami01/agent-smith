@@ -10,6 +10,8 @@ def main_sandbox() -> None:
     """Entry point for the interactive sandbox CLI."""
     parser = argparse.ArgumentParser(description="Agent Smith Sandbox CLI")
     parser.add_argument("config_file", nargs="?", help="Path to config JSON")
+    parser.add_argument("--mcp-stdio")
+    parser.add_argument("--mcp-server")
     args = parser.parse_args()
 
     # Load config if provided, else use defaults
@@ -24,6 +26,12 @@ def main_sandbox() -> None:
             sys.exit(1)
 
     sandbox = Sandbox(config)
+    if args.mcp_stdio:
+        sandbox.connect_mcp(args.mcp_stdio)
+
+    if args.mcp_server:
+        sandbox.connect_mcp_server(args.mcp_server)
+
     print(f"Interactive Sandbox (Python {sys.version.split()[0]})")
     print("Type 'exit' or Ctrl+D to quit.")
 
@@ -42,7 +50,6 @@ def main_sandbox() -> None:
             print("\nExiting...")
             break
         except KeyboardInterrupt:
-            # Chapter V.2: KeyboardInterrupt must reach the loop for shutdown
             print("\nKeyboardInterrupt")
             break
         except Exception as e:
@@ -50,4 +57,5 @@ def main_sandbox() -> None:
 
 
 if __name__ == "__main__":
+
     main_sandbox()

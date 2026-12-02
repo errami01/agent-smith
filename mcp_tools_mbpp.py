@@ -1,8 +1,8 @@
-from mcp.server import MCPServer
+from mcp.server.fastmcp import FastMCP
 from student.tools import Toolset
 from typing import Optional, List
 
-mcp = MCPServer("MbppTools")
+mcp = FastMCP("MbppTools")
 
 @mcp.tool()
 def read_file(filepath: str, start_line: int = 1, end_line: Optional[int] = None) -> str:

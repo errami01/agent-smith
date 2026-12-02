@@ -23,7 +23,6 @@ class SandboxConfig(BaseModel):
     max_execution_time_seconds: int = 30
     max_memory_mb: int = 512
 
-
 # --- V.3 & V.4 Task Inputs (Page 15/19 & 18/22) ---
 class MBPPTaskInput(BaseModel):
     task_id: int
