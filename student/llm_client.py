@@ -45,6 +45,7 @@ class LLMClient:
         while retries < len(self.api_keys) * 2:
             try:
                 with httpx.Client(timeout=60.0) as client:
+                    print(f"[LLM] Step {step_idx} -> {self.model_name} (attempt {retries + 1})...")
                     response = client.post(
                         self.api_url,
                         headers=self._get_headers(),
@@ -53,17 +54,16 @@ class LLMClient:
                 
                 if response.status_code == 429:  # Rate limit
                     retry_after = float(response.headers.get("retry-after", 10))
-                    print(f"Rate limit (429), waiting {retry_after}s...")
+                    print(f"Rate limit (429), waiting {retry_after}s.. {response.text}.")
                     time.sleep(min(retry_after + 1, 60))
                     self._rotate_key()
                     retries += 1
                     continue
-                # if response.status_code == 503:
                 print("DEBUG ERROR:", response.json()) 
                 response.raise_for_status()
                 data = response.json()
                 print(f"llm data: {data}")
-                content = data["choices"][0]["message"]["content"]
+                content = data["choices"][0]["message"].get("content") or ""
                 usage = data.get("usage", {})
                 
                 return StepMetrics(
@@ -77,9 +77,11 @@ class LLMClient:
                     retries=retries
                 )
             except Exception as e:
+                print(f"[LLM] Request error: {e}")
                 retries += 1
                 self._rotate_key()
                 if retries >= len(self.api_keys) * 2:
                     raise RuntimeError(f"LLM Request failed after retries: {e}")
+                time.sleep(5)
         
         raise RuntimeError("LLM Request failed: rate limit (429) exceeded after retries")

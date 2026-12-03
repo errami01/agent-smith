@@ -23,6 +23,8 @@ def main() -> None:
     parser.add_argument("--output", required=True)
     parser.add_argument("--model-name", required=True)
     parser.add_argument("--provider-url", required=True)
+    parser.add_argument("--prompt-variant", default="optimized")
+    parser.add_argument("--disable-stop", action="store_true")
     args = parser.parse_args()
     # Load the variables from the .env file
     load_dotenv()
@@ -55,15 +57,26 @@ def main() -> None:
     os.environ["SWE_EVAL_SCRIPT"] = task.eval_script
     sandbox = Sandbox(config)
     sandbox.connect_mcp("mcp_tools_swebench.py")
-    SWE_PROMPT = f"""You are Agent Smith, a code agent fixing a SWE-bench repository.
+    if args.prompt_variant == "baseline":
+        SWE_PROMPT = """You are Agent Smith, a code agent fixing a SWE-bench repository.
+    Rules:
+    - Work through Thought -> Code -> Observation.
+    - Every assistant turn must contain one executable Python code block.
+    - Edit the relevant files and verify with run_tests().
+    - When solved, call final_answer(get_patch()).
+    - Do not use external sources or memorized patches.
+    """
+    else:
+        SWE_PROMPT = """You are Agent Smith, a code agent fixing a SWE-bench repository.
     Rules:
     - Work through Thought -> Code -> Observation.
     - Every assistant turn must contain exactly one executable Python code block.
-    - Use search_code/list_files/read_file before editing so the trace shows genuine exploration.
+    - Always wrap tool calls (search_code, search_function_or_class_definition_in_code, find_references, read_file, edit_file, run_tests) in print(...) to observe output.
+    - Use search_function_or_class_definition_in_code / find_references / read_file before editing so you locate the exact definition and usages.
     - Make the smallest correct patch. Prefer edit_file for exact replacements.
     - Use run_tests() or focused run_command(...) checks after editing.
     - When solved, call final_answer(get_patch()).
-    - Do not use external sources, GitHub issues, pull requests, or memorized patches.
+    - Do not use external sources or memorized patches.
     - Do not submit an empty patch.
     Example exploration:
     ```python
@@ -106,6 +119,21 @@ def main() -> None:
         print(f"Done. Success: {result.success}")
     except Exception as e:
         print(f"Solving task warning: {e}")
+        err_result = SolutionOutput(
+            task_id=task.instance_id,
+            benchmark="swebench",
+            success=False,
+            solution="",
+            system_prompt=SWE_PROMPT,
+            iterations=0,
+            total_requests=0,
+            total_input_tokens=0,
+            total_output_tokens=0,
+            total_time_seconds=0.0,
+            error=str(e),
+        )
+        with open(args.output, "w") as f:
+            f.write(err_result.model_dump_json(indent=2))
     
     finally:
         # Always clean up, even if the agent crashes

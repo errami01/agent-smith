@@ -1,3 +1,4 @@
+import argparse
 from mdutils.mdutils import MdUtils
 import json
 import os
@@ -5,7 +6,7 @@ import re
 import sys
 
 
-def main() -> None:
+def main(tag: str = "optimized") -> None:
     mdFile = MdUtils(file_name="BENCHMARK_REPORT", title="Benchmark Report")
 
     # =========================================================
@@ -14,6 +15,13 @@ def main() -> None:
     mdFile.new_header(level=1, title="1. Setup")
 
     mdFile.new_header(level=2, title="Models and Providers Compared")
+    mdFile.new_paragraph(
+        "Five text/coding models across three inference providers (Groq, Google Gemini, and OpenRouter) were selected "
+        "to compare diverse model families and sizes (Qwen 3.8 27B, OpenAI GPT-OSS 20B, Gemini 3.5 Flash-Lite, "
+        "Gemini 3.6 Flash, and NVIDIA Nemotron 3 Ultra 550B) accessible on free/developer tiers, while evaluating "
+        "provider reliability, rate-limit behavior, and latency."
+    )
+    mdFile.new_line()
     try:
         with open("student/benchmark/configs.json", "r") as f:
             models = json.load(f)
@@ -34,13 +42,19 @@ def main() -> None:
     )
 
     mdFile.new_header(level=2, title="Tasks Used and Selection Rationale")
-    mdFile.new_paragraph("Explain briefly why these tasks were selected.")
+    mdFile.new_paragraph(
+        "Three SWE-bench tasks from distinct Python domains were selected to avoid single-repository bias "
+        "and test different agent capabilities: scientific data structures (pydata__xarray-4629), "
+        "web framework database migrations (django__django-11066), and HTTP client session handling "
+        "(psf__requests-1921). Each task requires locating the relevant code in a multi-file codebase, "
+        "applying a minimal surgical patch, and verifying the fix with the project's test suite."
+    )
     mdFile.new_line()
 
     reasons = {
-        "pydata__xarray-4629": "Scientific data structures (dict copy bug)",
-        "sympy__sympy-18189": "Symbolic math / algorithm edge case",
-        "django__django-15851": "Web framework / CLI argument ordering",
+        "pydata__xarray-4629": "Scientific data structures (dict shallow-copy bug)",
+        "django__django-11066": "Web framework ORM/migrations (missing using=db)",
+        "psf__requests-1921": "HTTP client library (session header removal bug)",
     }
     tasks = []
     for task_path in models["tasks"]:
@@ -80,7 +94,6 @@ def main() -> None:
         print("[BENCHMARK ERROR]: benchmark_results/validations.json not found!")
         sys.exit(1)
 
-    tag = "baseline"
     results_rows = []
     for m in models['model']:
         safe_id = m['id'].replace("/", "-")
@@ -261,7 +274,12 @@ def main() -> None:
     # 5. Ablation Study
     # =========================================================
     mdFile.new_header(level=1, title="5. Ablation Study")
-    mdFile.new_paragraph("Before/after comparison of a change to the agent on the same model and tasks.")
+    mdFile.new_paragraph(
+        "Before/after comparison on the same model and tasks: 'baseline' uses a minimal system prompt "
+        "without few-shot examples or code-navigation guidance, while 'optimized' adds explicit "
+        "print(...) tool-call examples, code-navigation tool instructions (definition/reference lookup), "
+        "and strict submission discipline."
+    )
     mdFile.new_line()
 
     ablation_table = [
@@ -370,4 +388,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Generate benchmark report")
+    parser.add_argument("--tag", default="optimized", help="Primary tag for results/conclusions")
+    args = parser.parse_args()
+    main(tag=args.tag)

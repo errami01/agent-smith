@@ -1,0 +1,15 @@
+{
+  "task_id": "pydata__xarray-4629",
+  "benchmark": "swebench",
+  "success": false,
+  "solution": "",
+  "system_prompt": "You are Agent Smith, a code agent fixing a SWE-bench repository.\n    Rules:\n    - Work through Thought -> Code -> Observation.\n    - Every assistant turn must contain exactly one executable Python code block.\n    - Always wrap tool calls (search_code, search_function_or_class_definition_in_code, find_references, read_file, edit_file, run_tests) in print(...) to observe output.\n    - Use search_function_or_class_definition_in_code / find_references / read_file before editing so you locate the exact definition and usages.\n    - Make the smallest correct patch. Prefer edit_file for exact replacements.\n    - Use run_tests() or focused run_command(...) checks after editing.\n    - When solved, call final_answer(get_patch()).\n    - Do not use external sources or memorized patches.\n    - Do not submit an empty patch.\n    Example exploration:\n    ```python\n    print(search_code(pattern=\"validate\", file_pattern=\"\\.py$\"))\n    ```\n    <end_code>\n\n    Example final step:\n    ```python\n    print(run_tests())\n    final_answer(get_patch())\n    ```\n    <end_code>\n    ",
+  "iterations": 0,
+  "total_requests": 0,
+  "total_input_tokens": 0,
+  "total_output_tokens": 0,
+  "total_time_seconds": 0.0,
+  "steps": [],
+  "error": "LLM Request failed: rate limit (429) exceeded after retries",
+  "timestamp": "2026-12-03T14:03:33.172384"
+}

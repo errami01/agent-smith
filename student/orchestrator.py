@@ -1,6 +1,7 @@
+import json
 import re
 import time
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from student.schema import SolutionOutput, StepMetrics
 from student.sandbox import Sandbox
 from student.llm_client import LLMClient
@@ -24,17 +25,83 @@ class Orchestrator:
 
     def _extract_code(self, text: str) -> Tuple[Optional[str], Optional[str]]:
         """Extracts Python code from various formats."""
-        # 1. Standard Markdown blocks
+        # Standard Markdown blocks
         match = re.search(r"```python\n(.*?)\n```", text, re.DOTALL)
         if match:
             return match.group(1), None
         
-        # 2. Custom tags mentioned
+        # Custom tags mentioned
         match = re.search(r"<code>(.*?)</code>", text, re.DOTALL)
         if match:
             return match.group(1), None
 
-        # 3. Malformed: missing 'python' language tag
+        # Hermes / JSON
+        match = re.findall(r"<tool_call>(.*?)</tool_call>", text, re.DOTALL)
+        lines = []
+        if match:
+            for raw in match:
+                try:
+                    data = json.loads(raw)
+                    name = data.get("name", "")
+                    args = data.get("arguments", {})
+                except Exception:
+                    continue
+
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except Exception:
+                        continue
+                formatted = self._format_tool_call(name, args)
+                if formatted != None:
+                    lines.append(formatted)
+            if lines:
+                return "\n".join(lines), None
+
+        # XML
+        invokes = re.findall(
+            r'<invoke\s+name=["\']([^"\']+)["\']\s*>(.*?)</invoke>',
+            text,
+            re.DOTALL,
+        )
+        if invokes:
+            lines = []
+            for name, body in invokes:
+                params = re.findall(
+                    r'<parameter\s+name=["\']([^"\']+)["\']\s*>(.*?)</parameter>',
+                    body,
+                    re.DOTALL,
+                )
+                args_dict: Dict[str, Any] = {}
+                for k, v in params:
+                    val_str = v.strip()
+                    try:
+                        args_dict[k] = json.loads(val_str)
+                    except json.JSONDecodeError:
+                        args_dict[k] = val_str
+                formatted = self._format_tool_call(name.strip(), args_dict)
+                if formatted:
+                    lines.append(formatted)
+            if lines:
+                return "\n".join(lines), None
+
+        # ReAct format: Action: tool_name / Action Input: {...}
+        match = re.search(
+            r"Action:\s*([A-Za-z_]\w*)\s*\n\s*Action Input:\s*(\{.*?\})(?=\n\s*(?:Observation:|Thought:|Action:)|$)",
+            text,
+            re.DOTALL,
+        )
+        if match:
+            name = match.group(1).strip()
+            try:
+                args = json.loads(match.group(2).strip())
+                formatted = self._format_tool_call(name, args)
+                if formatted:
+                    return formatted, None
+            except json.JSONDecodeError:
+                pass
+
+        # Malformed: missing 'python' language tag
         match = re.search(r"```\s*\n(.*?)\n```", text, re.DOTALL)
         if match:
             return match.group(1), (
@@ -42,7 +109,7 @@ class Orchestrator:
                 "but was interpreted anyway. Always use ```python ... ```."
             )
 
-        # 4. Malformed: unclosed ```python block
+        # Malformed: unclosed ```python block
         match = re.search(r"```(?:python)?\s*\n(.+)", text, re.DOTALL)
         if match:
            return match.group(1).strip(), (
@@ -51,6 +118,16 @@ class Orchestrator:
             ) 
 
         return None, None
+
+    @staticmethod
+    def _format_tool_call(name: str, args_dict: Any) -> Optional[str]:
+        """Converts a parsed tool name and argument dict into a Python call."""
+        if not name or not name.isidentifier() or not isinstance(args_dict, dict):
+            return None
+        args_str = ", ".join(
+            f"{k}={repr(v)}" for k, v in args_dict.items() if isinstance(k, str) and k.isidentifier()
+        )
+        return f"print({name}({args_str}))"
 
     def _truncate_observation(self, text: str, max_chars: int = 5000) -> str:
         """Truncates overly long tool outputs (head + tail) to save tokens."""
@@ -100,7 +177,10 @@ class Orchestrator:
             # 3. Execute in Sandbox (Observation)
             observation = self.sandbox.run_code(code)
             if not observation.strip():
-                observation = "Code executed with no output. Print test results or call final_answer(solution) to submit."
+                observation = (
+                    "Code executed with no output. Tool calls return strings — wrap them in print(...), "
+                    "e.g. print(read_file(...)), or call final_answer(...) to submit."
+                )
             observation = self._truncate_observation(observation)
             if format_warning:
                 observation = f"{format_warning}\n\n{observation}"
