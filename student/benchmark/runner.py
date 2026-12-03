@@ -101,21 +101,59 @@ def main(tag: str = "optimized") -> None:
         with open(task_path) as f:
             task = json.load(f)
         image_tag = f"smith-{task['instance_id'].lower()}"
-        subprocess.run(["docker", "pull", "--platform", "linux/amd64", task["docker_image"]], check=True)
-        subprocess.run(["docker", "build", "--platform", "linux/amd64", "--build-arg", f"BASE_IMAGE={task['docker_image']}", "-t", image_tag, "."], check=True)
+        subprocess.run(
+            [
+                "docker",
+                "pull",
+                "--platform",
+                "linux/amd64",
+                task["docker_image"],
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [
+                "docker",
+                "build",
+                "--platform",
+                "linux/amd64",
+                "--build-arg",
+                f"BASE_IMAGE={task['docker_image']}",
+                "-t",
+                image_tag,
+                ".",
+            ],
+            check=True,
+        )
 
         for model in config["model"]:
-            _run_single(tag, model, task, task_path, image_tag, config, validations)
+            _run_single(
+                tag, model, task, task_path, image_tag, config, validations
+            )
 
-        # Automatically run baseline on the primary model for the ablation comparison
+        # Automatically run baseline on primary model for ablation comparison
         if tag == "optimized" and config["model"]:
-            _run_single("baseline", config["model"][0], task, task_path, image_tag, config, validations)
+            _run_single(
+                "baseline",
+                config["model"][0],
+                task,
+                task_path,
+                image_tag,
+                config,
+                validations,
+            )
 
     analyze_main(tag=tag)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run Agent Smith SWE-bench benchmark")
-    parser.add_argument("--tag", default="optimized", help="Experiment tag (e.g., baseline, optimized)")
+    parser = argparse.ArgumentParser(
+        description="Run Agent Smith SWE-bench benchmark"
+    )
+    parser.add_argument(
+        "--tag",
+        default="optimized",
+        help="Experiment tag (e.g., baseline, optimized)",
+    )
     args = parser.parse_args()
     main(tag=args.tag)
