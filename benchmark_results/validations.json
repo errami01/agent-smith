@@ -11,10 +11,10 @@
   "optimized__gemini-3.6-flash__sympy__sympy-18189": false,
   "optimized__baidu-ernie-5.5-flash-preview__sympy__sympy-18189": false,
   "baseline__qwen-qwen3.8-27b__sympy__sympy-18189": false,
-  "optimized__qwen-qwen3.8-27b__django__django-15851": false,
+  "optimized__qwen-qwen3.8-27b__django__django-15851": true,
   "optimized__nvidia-nemotron-3.5-super-vl__django__django-15851": false,
   "optimized__gemini-4-hydrogen__django__django-15851": false,
   "optimized__gemini-3.6-flash__django__django-15851": false,
   "optimized__baidu-ernie-5.5-flash-preview__django__django-15851": false,
-  "baseline__qwen-qwen3.8-27b__django__django-15851": false
+  "baseline__qwen-qwen3.8-27b__django__django-15851": true
 }

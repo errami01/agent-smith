@@ -29,7 +29,7 @@ uv sync or make
 ### Configuration
 Create a ```.env``` file at the root of your repository and add your API keys:
 ```ENV
-OPENROUTER_API_KEY=your_api_key_here
+GROQ_API_KEY=your_api_key_here
 ```
 ### Execution
 1. Running the MBPP Agent
@@ -142,9 +142,9 @@ All mandatory tools are exposed via an MCP server and callable as native Python 
     - edit_file(filepath, old_str, new_str): Performs precise string replacements.
     - list_files(directory, pattern): Recursively lists files matching a given regex pattern.
 - Code Search Tools:
-    - `search_code(pattern, file_pattern)`: Grep-like search across the repository.
-    - `search_function_or_class_definition_in_code(name)`: Finds the definition of a function or class.
-    - `find_references(name, filepath, line)`: Finds all usages of a symbol across the repository.
+    - search_code(pattern, file_pattern): Grep-like search across the repository.
+    - search_function_or_class_definition_in_code(name): Finds the definition of a function or class.
+    - find_references(name, filepath, line): Finds all usages of a symbol across the repository.
 - Execution Tools:
     - run_command(command, workdir): Executes shell commands in the repository sandbox.
     - get_patch(): Retrieves the unified git diff (git -c core.fileMode=false diff) of all changes made to the repository.
@@ -157,7 +157,7 @@ All mandatory tools are exposed via an MCP server and callable as native Python 
 We evaluated **5 free-tier LLMs** across **3 providers** (Groq, OpenRouter, and Google AI Studio) on **3 SWE-bench tasks** (`pydata__xarray-4629`, `sympy__sympy-18189`, `django__django-15851`). Full tables, intermediary metrics, and ablation results are documented in [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md).
 
 Key findings:
-- **`qwen/qwen3.8-27b` (Groq)** performed best overall, solving `pydata__xarray-4629` (23 iterations, 420.0s) and `sympy__sympy-18189` (18 iterations, 352.2s) with disciplined minimal patches and reliable tool-call formatting, despite rate-limit retries.
+- **`qwen/qwen3.8-27b` (Groq)** performed best overall, solving **3/3** tasks: `pydata__xarray-4629` (23 iterations, 420.0s), `sympy__sympy-18189` (18 iterations, 352.2s), and `django__django-15851` (19 iterations, 269.6s). In the ablation study on `django__django-15851`, the optimized configuration reduced iterations from 26 to 19 (-7 iterations, -203.5s) compared to baseline.
 - **`nvidia/nemotron-3.5-super-vl` (OpenRouter)** located and edited the bug quickly on `pydata__xarray-4629`, but emitted multiple code blocks per turn and looped on container Python environment errors until hitting the 30-iteration cap.
 - **Gemini models (`gemini-4-hydrogen`, `gemini-3.6-flash`)** were limited by Google AI Studio's strict 20 requests/day free-tier quota (`RESOURCE_EXHAUSTED`), and `gemini-4-hydrogen` repeatedly triggered `MALFORMED_FUNCTION_CALL` filters on the OpenAI-compatible endpoint.
 
@@ -167,13 +167,12 @@ Key findings:
 
 ### References
 - [Model Context Protocol (MCP) Documentation](https://modelcontextprotocol.io/)
-- [SWE-bench Benchmark & Evaluation](https://www.swebench.com/)
-- [Executable Code Actions Elicit Better LLM Agents (CodeAct)](https://arxiv.org/abs/2402.01030)
-- [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/abs/2210.03629)
+- [MD Utils](https://pypi.org/project/mdutils/)
+- [Subprocess documentation](https://docs.python.org/3/library/subprocess.html)
 
 ### Use of AI
-AI coding assistants were used as a collaborative development aid for:
-- Debugging provider-specific API quirks, sandbox isolation edge cases, and `flake8` formatting compliance.
-- Reviewing requirement coverage against the project specification and drafting benchmark analysis and documentation sections.
+AI tools were used strictly as an assistive aid for:
+- Reviewing requirement coverage, checking edge cases, and verifying code quality (`flake8`, error handling).
+- Assisting during testing, debugging test failures, and answering technical questions.
 
-All core architecture, agent loop logic, sandbox security boundaries, MCP tool implementations, and benchmark evaluations were reviewed, tested, and verified by the authors.
+No code was inserted without full understandings

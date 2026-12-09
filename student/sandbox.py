@@ -105,8 +105,10 @@ class Sandbox:
                 return parent_conn.recv()
             if process.exitcode and process.exitcode != 0:
                 partial = "".join(shared_output)
-                err = "Error: Process terminated (exit code "
-                f"{process.exitcode}, possible memory limit exceeded)."
+                err = (
+                    f"Error: Process terminated (exit code "
+                    f"{process.exitcode}, possible memory limit exceeded)."
+                )
                 return f"{partial}\n{err}" if partial else err
             return "Error: No output received from sandbox."
 

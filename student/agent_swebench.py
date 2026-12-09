@@ -1,5 +1,6 @@
 import os
 import json
+import signal
 import sys
 import argparse
 import subprocess
@@ -9,6 +10,8 @@ from student.llm_client import LLMClient
 from student.sandbox import Sandbox
 from dotenv import load_dotenv
 from pathlib import Path
+from types import FrameType
+from typing import Optional
 
 
 def start_swebench_container(
@@ -63,7 +66,13 @@ def extract_test_command(eval_script: str) -> str:
     return "pytest"  # Fallback
 
 
+def _handle_sigterm(signum: int, frame: Optional[FrameType]) -> None:
+    """Exit cleanly on SIGTERM so finally blocks still run."""
+    raise SystemExit(1)
+
+
 def main() -> None:
+    signal.signal(signal.SIGTERM, _handle_sigterm)
     # setup_git_safety()
     parser = argparse.ArgumentParser(description="Agent Smith SWE-bench Agent")
     parser.add_argument("--task-file", required=True)

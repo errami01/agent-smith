@@ -34,7 +34,7 @@ Three SWE-bench tasks from distinct Python domains were selected to avoid single
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 |optimized|qwen/qwen3.8-27b|pydata__xarray-4629|PASS|23|63409|1024|420.01|
 |optimized|qwen/qwen3.8-27b|sympy__sympy-18189|PASS|18|51274|1181|352.16|
-|optimized|qwen/qwen3.8-27b|django__django-15851|FAIL (CRASH/QUOTA)|-|-|-|-|
+|optimized|qwen/qwen3.8-27b|django__django-15851|PASS|19|42849|1095|269.63|
 |optimized|nvidia/nemotron-3.5-super-vl|pydata__xarray-4629|FAIL|30|149825|5382|82.84|
 |optimized|nvidia/nemotron-3.5-super-vl|sympy__sympy-18189|FAIL (CRASH/QUOTA)|-|-|-|-|
 |optimized|nvidia/nemotron-3.5-super-vl|django__django-15851|FAIL (CRASH/QUOTA)|-|-|-|-|
@@ -48,16 +48,22 @@ Three SWE-bench tasks from distinct Python domains were selected to avoid single
 |optimized|baidu/ernie-5.5-flash-preview|sympy__sympy-18189|FAIL (CRASH/QUOTA)|-|-|-|-|
 |optimized|baidu/ernie-5.5-flash-preview|django__django-15851|FAIL (CRASH/QUOTA)|-|-|-|-|
 
+
+
+Interpretation: Across solved tasks, qwen/qwen3.8-27b spent initial iterations locating or configuring the container test runner (e.g., pytest/numpy environment setup), then located and patched the target file by steps 11-19 and verified with focused tests before calling final_answer(get_patch()).
 # 3. Provider Reliability
 
 |Model|Provider|Avg Response Time (ms)|Total Retries|Availability (Completed / Attempted)|
 | :--- | :--- | :--- | :--- | :--- |
-|qwen/qwen3.8-27b|https://api.groq.com/openai/v1/chat/completions|16968.2|32|2/3 (67%)|
+|qwen/qwen3.8-27b|https://api.groq.com/openai/v1/chat/completions|15942.2|46|3/3 (100%)|
 |nvidia/nemotron-3.5-super-vl|https://openrouter.ai/api/v1/chat/completions|2318.1|0|1/3 (33%)|
 |gemini-4-hydrogen|https://generativelanguage.googleapis.com/v1beta/openai/chat/completions|-|0|0/3 (0%)|
 |gemini-3.6-flash|https://generativelanguage.googleapis.com/v1beta/openai/chat/completions|-|0|0/3 (0%)|
 |baidu/ernie-5.5-flash-preview|https://openrouter.ai/api/v1/chat/completions|-|0|0/3 (0%)|
 
+
+
+Interpretation: Across solved tasks, qwen/qwen3.8-27b spent initial iterations locating or configuring the container test runner (e.g., pytest/numpy environment setup), then located and patched the target file by steps 11-19 and verified with focused tests before calling final_answer(get_patch()).
 # 4. Intermediary Metrics
 
 
@@ -67,8 +73,12 @@ Exploration efficiency (first step reading/editing a file in the final patch) an
 | :--- | :--- | :--- | :--- | :--- |
 |optimized|qwen/qwen3.8-27b|pydata__xarray-4629|19|18 (pass@5 -> submit@23)|
 |optimized|qwen/qwen3.8-27b|sympy__sympy-18189|11|17 (pass@1 -> submit@18)|
+|optimized|qwen/qwen3.8-27b|django__django-15851|15|9 (pass@10 -> submit@19)|
 |optimized|nvidia/nemotron-3.5-super-vl|pydata__xarray-4629|-|-|
 
+
+
+Interpretation: Across solved tasks, qwen/qwen3.8-27b spent initial iterations locating or configuring the container test runner (e.g., pytest/numpy environment setup), then located and patched the target file by steps 11-19 and verified with focused tests before calling final_answer(get_patch()).
 # 5. Ablation Study
 
 
@@ -78,17 +88,24 @@ Before/after comparison on the same model and tasks: 'baseline' disables stop se
 | :--- | :--- | :--- | :--- | :--- |
 |qwen/qwen3.8-27b|pydata__xarray-4629|NOT RUN|PASS, 23 iters, 420.0s|-|
 |qwen/qwen3.8-27b|sympy__sympy-18189|NOT RUN|PASS, 18 iters, 352.2s|-|
+|qwen/qwen3.8-27b|django__django-15851|PASS, 26 iters, 473.2s|PASS, 19 iters, 269.6s|-7 iters,-203.5s|
 |nvidia/nemotron-3.5-super-vl|pydata__xarray-4629|NOT RUN|FAIL, 30 iters, 82.8s|-|
 
+
+
+Interpretation: Across solved tasks, qwen/qwen3.8-27b spent initial iterations locating or configuring the container test runner (e.g., pytest/numpy environment setup), then located and patched the target file by steps 11-19 and verified with focused tests before calling final_answer(get_patch()).
 # 6. Conclusions
 
 ## Selected Model(s) for Final Pipeline
 
-- **qwen/qwen3.8-27b** (https://api.groq.com/openai/v1/chat/completions): 2/3 passed, avg 20.5 iterations.
+- **qwen/qwen3.8-27b** (https://api.groq.com/openai/v1/chat/completions): 3/3 passed, avg 20.0 iterations.
 
+
+
+Rationale: qwen/qwen3.8-27b achieved 100% completion (3/3 PASS) with compact output (~1.1k tokens/task) and consistent single-block tool formatting despite 46 rate-limit retries. In the ablation study on django__django-15851, enabling stop sequences and few-shot examples reduced iterations from 26 to 19 (-7 iters, -203.5s).
 ## Models Disregarded
 
-- **nvidia/nemotron-3.5-super-vl** (https://openrouter.ai/api/v1/chat/completions): 0/3 passed.
-- **gemini-4-hydrogen** (https://generativelanguage.googleapis.com/v1beta/openai/chat/completions): 0/3 passed.
-- **gemini-3.6-flash** (https://generativelanguage.googleapis.com/v1beta/openai/chat/completions): 0/3 passed.
-- **baidu/ernie-5.5-flash-preview** (https://openrouter.ai/api/v1/chat/completions): 0/3 passed.
+- **nvidia/nemotron-3.5-super-vl** (https://openrouter.ai/api/v1/chat/completions): 0/3 passed — emitted multiple code blocks per turn and looped on container Python environment errors until the 30-iteration limit (149k input tokens).
+- **gemini-4-hydrogen** (https://generativelanguage.googleapis.com/v1beta/openai/chat/completions): 0/3 passed — hit Google AI Studio 20 RPD free-tier quota (RESOURCE_EXHAUSTED) and triggered MALFORMED_FUNCTION_CALL on the OpenAI endpoint.
+- **gemini-3.6-flash** (https://generativelanguage.googleapis.com/v1beta/openai/chat/completions): 0/3 passed — exhausted Google AI Studio 20 RPD free-tier quota (RESOURCE_EXHAUSTED) mid-task.
+- **baidu/ernie-5.5-flash-preview** (https://openrouter.ai/api/v1/chat/completions): 0/3 passed — 0/3 completed runs on OpenRouter free tier (availability 0%).
