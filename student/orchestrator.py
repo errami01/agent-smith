@@ -13,11 +13,17 @@ class Orchestrator:
         llm: LLMClient,
         sandbox: Sandbox,
         system_prompt: str,
-        max_iterations: int = 3
+        max_iterations: int = 3,
+        max_input_tokens: Optional[int] = None,
+        max_output_tokens: Optional[int] = None,
+        max_time_seconds: Optional[float] = None,
     ) -> None:
         self.llm = llm
         self.sandbox = sandbox
         self.max_iterations = max_iterations
+        self.max_input_tokens = max_input_tokens
+        self.max_output_tokens = max_output_tokens
+        self.max_time_seconds = max_time_seconds
         # DYNAMIC INJECTION:
         # Get the tool manual from the sandbox and append it to the prompt
         tool_manual = self.sandbox.get_tool_manual()
@@ -29,7 +35,7 @@ class Orchestrator:
         match = re.search(r"```python\n(.*?)\n```", text, re.DOTALL)
         if match:
             return match.group(1), None
-        
+
         # 2. Custom tags mentioned
         match = re.search(r"<code>(.*?)</code>", text, re.DOTALL)
         if match:
@@ -46,7 +52,7 @@ class Orchestrator:
         # 4. Malformed: unclosed ```python block
         match = re.search(r"```(?:python)?\s*\n(.+)", text, re.DOTALL)
         if match:
-           return match.group(1).strip(), (
+            return match.group(1).strip(), (
                 "Warning: Code block was malformed (missing closing ```), "
                 "but was interpreted anyway. Always close blocks with ```."
             )
@@ -54,7 +60,6 @@ class Orchestrator:
         xml_code = self._extract_xml_tool_calls(text)
         if xml_code:
             return xml_code, None
-
 
         return None, None
 
@@ -71,6 +76,21 @@ class Orchestrator:
         )
         return text[:half] + notice + text[-half:]
 
+    def _check_token_limits(
+        self, running_in: int, running_out: int
+    ) -> Optional[str]:
+        if (
+            self.max_input_tokens is not None
+            and running_in >= self.max_input_tokens
+        ):
+            return f"Input token limit ({self.max_input_tokens}) reached."
+        if (
+            self.max_output_tokens is not None
+            and running_out >= self.max_output_tokens
+        ):
+            return f"Output token limit ({self.max_output_tokens}) reached."
+        return None
+
     def solve(self, task_id: str, problem_desc: str) -> SolutionOutput:
         print(self.full_system_prompt)
         print(problem_desc)
@@ -79,30 +99,63 @@ class Orchestrator:
             {"role": "system", "content": self.full_system_prompt},
             {"role": "user", "content": problem_desc}
         ]
-        
+
         steps: List[StepMetrics] = []
         start_time = time.time()
         final_solution = ""
         success = False
+        error: Optional[str] = None
+        running_input_tokens = 0
+        running_output_tokens = 0
 
         for i in range(1, self.max_iterations + 1):
+            if (
+                self.max_time_seconds is not None
+                and (time.time() - start_time) >= self.max_time_seconds
+            ):
+                error = f"Timeout limit ({self.max_time_seconds}s) reached."
+                break
+
             # Build the token-optimized message history
-            context_to_send = self._build_optimized_context(messages, keep_last_n=2)
+            context_to_send = self._build_optimized_context(
+                messages, keep_last_n=2
+            )
             # 1. Get LLM Response (Thought + Code)
             step_metrics = self.llm.request(context_to_send, i)
+            running_input_tokens += step_metrics.input_tokens
+            running_output_tokens += step_metrics.output_tokens
             print(f"llm:\n{step_metrics.llm_output}")
             # 2. Extract Code
             code, format_warning = self._extract_code(step_metrics.llm_output)
             print(f"Extracted code: \n{code}")
             step_metrics.sandbox_input = code or ""
-            
+
             if not code:
-                step_metrics.sandbox_output = (
-                "Error: No valid code block found. "
-                "Wrap ALL Python code (including final_answer(...)) in ```python ... ```.")
+                if not step_metrics.llm_output.strip():
+                    step_metrics.sandbox_output = (
+                        "Error: Empty response (possibly blocked native tool "
+                        "call). Do NOT use native tool/function calling. "
+                        "Always write plain text with a ```python ... ``` "
+                        "markdown code block."
+                    )
+                else:
+                    step_metrics.sandbox_output = (
+                        "Error: No valid code block found. Wrap ALL Python "
+                        "code (including final_answer(...)) in "
+                        "```python ... ```."
+                    )
                 steps.append(step_metrics)
-                messages.append({"role": "assistant", "content": step_metrics.llm_output})
-                messages.append({"role": "user", "content": step_metrics.sandbox_output})
+                error = self._check_token_limits(
+                    running_input_tokens, running_output_tokens
+                )
+                if error:
+                    break
+                messages.append(
+                    {"role": "assistant", "content": step_metrics.llm_output}
+                )
+                messages.append(
+                    {"role": "user", "content": step_metrics.sandbox_output}
+                )
                 continue
 
             # 3. Execute in Sandbox (Observation)
@@ -118,19 +171,34 @@ class Orchestrator:
 
             # Check for termination
             if "FINAL_ANSWER_TRIGGERED:" in observation:
-                candidate = observation.split("FINAL_ANSWER_TRIGGERED:", 1)[1].strip()
+                candidate = observation.split(
+                    "FINAL_ANSWER_TRIGGERED:", 1
+                )[1].strip()
                 if not candidate:
-                    observation = "Error: Empty final_answer. Edit the repository"\
-                        " files and verify tests before calling final_answer(get_patch())."
+                    observation = (
+                        "Error: Empty final_answer. Edit the repository "
+                        "files and verify tests before calling "
+                        "final_answer(get_patch())."
+                    )
                     step_metrics.sandbox_output = observation
                 else:
                     success = True
                     final_solution = candidate
                     break
 
+            error = self._check_token_limits(
+                running_input_tokens, running_output_tokens
+            )
+            if error:
+                break
+
             # 4. Feed back to loop
-            messages.append({"role": "assistant", "content": step_metrics.llm_output})
-            messages.append({"role": "user", "content": f"Observation: {observation}"})
+            messages.append(
+                {"role": "assistant", "content": step_metrics.llm_output}
+            )
+            messages.append(
+                {"role": "user", "content": f"Observation: {observation}"}
+            )
 
         return SolutionOutput(
             task_id=task_id,
@@ -143,7 +211,8 @@ class Orchestrator:
             total_input_tokens=sum(s.input_tokens for s in steps),
             total_output_tokens=sum(s.output_tokens for s in steps),
             total_time_seconds=time.time() - start_time,
-            steps=steps
+            steps=steps,
+            error=error,
         )
 
     def _parse_arg_value(self, raw_val: str) -> str:
@@ -157,9 +226,8 @@ class Orchestrator:
             # Falls back to safely quoted string (e.g., 'ls /testbed')
             return repr(stripped)
 
-
     def _extract_xml_tool_calls(self, text: str) -> Optional[str]:
-        """Converts <tool_call>name<arg_key>k</arg_key><arg_value>v</arg_value> to Python."""
+        """Converts <tool_call> XML blocks to Python calls."""
         if "<tool_call>" not in text:
             return None
 
@@ -168,7 +236,9 @@ class Orchestrator:
         if normalized.count("<tool_call>") > normalized.count("</tool_call>"):
             normalized += "</tool_call>"
 
-        blocks = re.findall(r"<tool_call>(.*?)</tool_call>", normalized, re.DOTALL)
+        blocks = re.findall(
+            r"<tool_call>(.*?)</tool_call>", normalized, re.DOTALL
+        )
         if not blocks:
             return None
 
@@ -198,34 +268,37 @@ class Orchestrator:
             self,
             messages: List[Dict[str, str]],
             keep_last_n: int = 2
-        ) -> List[Dict[str, str]]:
-            """
-            Keeps the System Prompt, User Task, and all Assistant thoughts/code intact,
-            but truncates older Observation messages beyond the last N turns to save tokens.
-            """
-            if len(messages) <= 2 + (keep_last_n * 2):
-                return messages
+            ) -> List[Dict[str, str]]:
+        """
+        Keeps System Prompt, User Task, and Assistant thoughts/code intact,
+        truncating older Observation messages beyond the last N turns.
+        """
+        if len(messages) <= 2 + (keep_last_n * 2):
+            return messages
 
-            optimized = []
-            # Always keep System Prompt (idx 0) and Initial Task (idx 1)
-            optimized.append(messages[0])
-            optimized.append(messages[1])
+        optimized = []
+        # Always keep System Prompt (idx 0) and Initial Task (idx 1)
+        optimized.append(messages[0])
+        optimized.append(messages[1])
 
-            # The remaining messages are alternating: Assistant -> User (Observation)
-            history = messages[2:]
-            
-            # Calculate the cutoff index (each turn is 2 messages: assistant + user)
-            cutoff = len(history) - (keep_last_n * 2)
+        # Remaining messages alternate: Assistant -> User (Observation)
+        history = messages[2:]
 
-            for idx, msg in enumerate(history):
-                # If it's an older User message (Observation) before the cutoff:
-                if idx < cutoff and msg["role"] == "user":
-                    # Keep a tiny placeholder instead of the massive file/test dump
-                    optimized.append({
-                        "role": "user",
-                        "content": "Observation: [Previous output truncated to save tokens.]"
-                    })
-                else:
-                    optimized.append(msg)
+        # Cutoff index (each turn is 2 messages: assistant + user)
+        cutoff = len(history) - (keep_last_n * 2)
 
-            return optimized
+        for idx, msg in enumerate(history):
+            # If it's an older User message (Observation) before the cutoff:
+            if idx < cutoff and msg["role"] == "user":
+                # Keep a tiny placeholder instead of the massive dump
+                optimized.append({
+                    "role": "user",
+                    "content": (
+                        "Observation: [Previous output truncated "
+                        "to save tokens.]"
+                    ),
+                })
+            else:
+                optimized.append(msg)
+
+        return optimized

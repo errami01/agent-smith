@@ -1,6 +1,6 @@
 import time
 import httpx
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Optional
 from student.schema import StepMetrics
 
 
@@ -9,12 +9,14 @@ class LLMClient:
         self,
         model_name: str,
         api_url: str,
-        api_keys: List[str]
+        api_keys: List[str],
+        disable_stop: bool = False
     ) -> None:
         self.model_name = model_name
         self.api_url = api_url
         self.api_keys = api_keys
         self.current_key_idx = 0
+        self.disable_stop = disable_stop
 
     def _get_headers(self) -> Dict[str, str]:
         return {
@@ -35,13 +37,14 @@ class LLMClient:
         payload = {
             "model": self.model_name,
             "messages": messages,
-            "stop": stop_sequences or ["Observation:", "<end_code>"],
             "temperature": 0.5  # Coding agents require determinism
         }
+        if not self.disable_stop:
+            payload["stop"] = stop_sequences or ["Observation:", "<end_code>"]
 
         start_time = time.time()
         retries = 0
-        
+
         while retries < len(self.api_keys) * 3:
             try:
                 with httpx.Client(timeout=60.0) as client:
@@ -50,23 +53,27 @@ class LLMClient:
                         headers=self._get_headers(),
                         json=payload
                     )
-                
+
                 if response.status_code == 429:  # Rate limit
                     print(response.text)
-                    retry_after = float(response.headers.get("retry-after", 10))
+                    retry_after = float(
+                        response.headers.get("retry-after", 10)
+                    )
                     print(f"Rate limit (429), waiting {retry_after}s...")
                     time.sleep(min(retry_after + 5, 60))
                     self._rotate_key()
                     retries += 1
                     continue
+
                 # if response.status_code == 503:
-                print("DEBUG ERROR:", response.json()) 
+                print("DEBUG ERROR:", response.json())
                 response.raise_for_status()
                 data = response.json()
                 print(f"llm data: {data}")
-                content = data["choices"][0]["message"]["content"]
+                msg = data["choices"][0]["message"]
+                content = msg.get("content") or ""
                 usage = data.get("usage", {})
-                
+
                 return StepMetrics(
                     step=step_idx,
                     input_tokens=usage.get("prompt_tokens", 0),
@@ -81,6 +88,10 @@ class LLMClient:
                 retries += 1
                 self._rotate_key()
                 if retries >= len(self.api_keys) * 2:
-                    raise RuntimeError(f"LLM Request failed after retries: {e}")
-        
-        raise RuntimeError("LLM Request failed: rate limit (429) exceeded after retries")
+                    raise RuntimeError(
+                        f"LLM Request failed after retries: {e}"
+                    )
+
+        raise RuntimeError(
+            "LLM Request failed: rate limit (429) exceeded after retries"
+        )

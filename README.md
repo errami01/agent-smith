@@ -85,7 +85,7 @@ Agent Smith is built using a clean, modular architecture separating the agent's 
 - Orchestrator (orchestrator.py): Manages the central while loop, handles multi-turn LLM requests, extracts code blocks, and tracks cumulative token usage and execution metrics.
 - LLM Client (llm_client.py): Provides provider-agnostic API calling with automatic multi-token rotation to handle rate limits and quotas.
 - Sandbox (sandbox.py): Acts as the primary security boundary between the LLM and the real world.
-- MCP Server (mcp_server.py & tools.py): Exposes mandatory file system, search, and execution tools via the Model Context Protocol.
+- MCP Servers (`mcp_tools_mbpp.py`, `mcp_tools_swebench.py`, & `tools.py`): Expose mandatory file system, search, and execution tools via the Model Context Protocol.
 
 
 ```mermaid
@@ -142,8 +142,38 @@ All mandatory tools are exposed via an MCP server and callable as native Python 
     - edit_file(filepath, old_str, new_str): Performs precise string replacements.
     - list_files(directory, pattern): Recursively lists files matching a given regex pattern.
 - Code Search Tools:
-    - search_code(pattern, file_pattern): Grep-like search across the repository.
+    - `search_code(pattern, file_pattern)`: Grep-like search across the repository.
+    - `search_function_or_class_definition_in_code(name)`: Finds the definition of a function or class.
+    - `find_references(name, filepath, line)`: Finds all usages of a symbol across the repository.
 - Execution Tools:
     - run_command(command, workdir): Executes shell commands in the repository sandbox.
     - get_patch(): Retrieves the unified git diff (git -c core.fileMode=false diff) of all changes made to the repository.
     - run_tests(): Executes the task's official evaluation script.
+
+---
+
+## Benchmark Results and Analysis
+
+We evaluated **5 free-tier LLMs** across **3 providers** (Groq, OpenRouter, and Google AI Studio) on **3 SWE-bench tasks** (`pydata__xarray-4629`, `sympy__sympy-18189`, `django__django-15851`). Full tables, intermediary metrics, and ablation results are documented in [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md).
+
+Key findings:
+- **`qwen/qwen3.8-27b` (Groq)** performed best overall, solving `pydata__xarray-4629` (23 iterations, 420.0s) and `sympy__sympy-18189` (18 iterations, 352.2s) with disciplined minimal patches and reliable tool-call formatting, despite rate-limit retries.
+- **`nvidia/nemotron-3.5-super-vl` (OpenRouter)** located and edited the bug quickly on `pydata__xarray-4629`, but emitted multiple code blocks per turn and looped on container Python environment errors until hitting the 30-iteration cap.
+- **Gemini models (`gemini-4-hydrogen`, `gemini-3.6-flash`)** were limited by Google AI Studio's strict 20 requests/day free-tier quota (`RESOURCE_EXHAUSTED`), and `gemini-4-hydrogen` repeatedly triggered `MALFORMED_FUNCTION_CALL` filters on the OpenAI-compatible endpoint.
+
+---
+
+## Resources
+
+### References
+- [Model Context Protocol (MCP) Documentation](https://modelcontextprotocol.io/)
+- [SWE-bench Benchmark & Evaluation](https://www.swebench.com/)
+- [Executable Code Actions Elicit Better LLM Agents (CodeAct)](https://arxiv.org/abs/2402.01030)
+- [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/abs/2210.03629)
+
+### Use of AI
+AI coding assistants were used as a collaborative development aid for:
+- Debugging provider-specific API quirks, sandbox isolation edge cases, and `flake8` formatting compliance.
+- Reviewing requirement coverage against the project specification and drafting benchmark analysis and documentation sections.
+
+All core architecture, agent loop logic, sandbox security boundaries, MCP tool implementations, and benchmark evaluations were reviewed, tested, and verified by the authors.

@@ -1,7 +1,6 @@
 import sys
 import json
 import argparse
-from typing import List
 from student.sandbox import Sandbox
 from student.schema import SandboxConfig
 
@@ -40,7 +39,7 @@ def main_sandbox() -> None:
             user_input = input(">>> ")
             if user_input.lower() in ("exit", "exit()", "quit()"):
                 break
-            
+
             # Execute and print results
             output = sandbox.run_code(user_input)
             if output:
@@ -57,5 +56,4 @@ def main_sandbox() -> None:
 
 
 if __name__ == "__main__":
-
     main_sandbox()
