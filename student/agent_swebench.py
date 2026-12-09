@@ -145,7 +145,7 @@ def main() -> None:
     Rules:
     - Work through Thought -> Code -> Observation.
     - Every assistant turn must contain exactly one executable Python code block.
-    - Run `run_command(command="{fast_test_cmd}")` first to reproduce the bug and see the exact failing test and traceback.
+    - Run `run_tests()` first to reproduce the bug and see the exact failing test and traceback.
     - Use search_code/list_files/read_file to fix the bug.
     - Make the smallest correct patch. Prefer edit_file for exact replacements.
     - Use run_tests() or focused  checks after editing.
