@@ -50,20 +50,24 @@ def stop_swebench_container(container_id: str):
 
 
 def extract_test_command(eval_script: str) -> str:
-    """Extracts the fast pytest/unittest line from SWE-bench eval_script."""
-    for line in eval_script.splitlines():
+    """
+    Extracts the exact test execution command sitting between
+    '>>>>> Start Test Output' and '>>>>> End Test Output' in SWE-bench eval scripts.
+    """
+    lines = eval_script.splitlines()
+    for i, line in enumerate(lines):
+        if ">>>>> Start Test Output" in line and i + 1 < len(lines):
+            # Return the line right after Start Test Output
+            test_cmd = lines[i + 1].strip()
+            if test_cmd and not test_cmd.startswith(": '>>>>> End Test Output"):
+                return test_cmd
+
+    # Fallback if markers aren't present
+    for line in lines:
         line = line.strip()
-        # Look for the actual test runner line
-        prefixes = (
-            "pytest",
-            "python -m pytest",
-            "python -m unittest",
-            "tox",
-            "./tests",
-        )
-        if line.startswith(prefixes):
+        if any(k in line for k in ("pytest", "bin/test", "runtests.py", "manage.py test")):
             return line
-    return "pytest"  # Fallback
+    return "pytest"
 
 
 def _handle_sigterm(signum: int, frame: Optional[FrameType]) -> None:
@@ -131,58 +135,31 @@ def main() -> None:
         max_execution_time_seconds=900,  # 15 minutes per task
         allowed_directories=["/testbed", "/tmp/agent"]
     )
-    os.environ["SWE_EVAL_SCRIPT"] = task.eval_script
+    fast_test_cmd = extract_test_command(task.eval_script)
+    os.environ["SWE_EVAL_SCRIPT"] = fast_test_cmd
     sandbox = Sandbox(config)
     mcp_script = Path(__file__).parent / "mcp_tools_swebench.py"
     sandbox.connect_mcp(str(mcp_script))
     fast_test_cmd = extract_test_command(task.eval_script)
+    SWE_PROMPT = f"""You are Agent Smith, a code agent fixing a SWE-bench repository.
+    Rules:
+    - Work through Thought -> Code -> Observation.
+    - Every assistant turn must contain exactly one executable Python code block.
+    - Run `run_command(command="{fast_test_cmd}")` first to reproduce the bug and see the exact failing test and traceback.
+    - Use search_code/list_files/read_file to fix the bug.
+    - Make the smallest correct patch. Prefer edit_file for exact replacements.
+    - Use run_tests() or focused  checks after editing.
+    - When solved, call final_answer(get_patch()).
+    Example exploration:
+    ```python
+    search_code(pattern="validate", file_pattern="\\.py$"))
+    ```
 
-    if args.prompt_variant == "baseline":
-        SWE_PROMPT = f"""You are Agent Smith, fixing a SWE-bench repository.
-            Rules:
-            - Work through Thought -> Code -> Observation.
-            - Every assistant turn must contain one executable Python block.
-            - Do NOT use native tool/function calling. Write plain text
-              with a ```python ... ``` markdown code block.
-            - Run `run_command(command="{fast_test_cmd}")` first
-              to reproduce the bug and see the failing test and traceback.
-            - Use search_code/list_files/read_file to fix the bug.
-            - Make the smallest correct patch. Prefer edit_file for
-              exact replacements.
-            - Use run_tests() or focused checks after editing.
-            - When solved, call final_answer(get_patch()).
-             Example final step:
-                    ```python
-                    final_answer(get_patch())
-                    ```"""
-
-    else:
-        SWE_PROMPT = f"""You are Agent Smith, fixing a SWE-bench repository.
-        Rules:
-        - Work through Thought -> Code -> Observation.
-        - Every assistant turn must contain one executable Python block.
-        - Do NOT use native tool/function calling. Write plain text
-          with a ```python ... ``` markdown code block.
-        - Run `run_command(command="{fast_test_cmd}")` first
-          to reproduce the bug and see the failing test and traceback.
-        - Use search_code/list_files/read_file to fix the bug.
-        - Make the smallest correct patch. Prefer edit_file for
-          exact replacements.
-        - Use run_tests() or focused checks after editing.
-        - When solved, call final_answer(get_patch()).
-        Example exploration:
-        ```python
-        search_code(pattern="validate", file_pattern="\\.py$"))
-        ```
-        <end_code>
-
-        Example final step:
-        ```python
-        final_answer(get_patch())
-        ```
-        <end_code>
-        """
-
+    Example final step:
+    ```python
+    final_answer(get_patch())
+    ```
+    """
     hints = task.hints_text or "(none)"
     USER_PROMPT = f"""Fix this SWE-bench task.
 
@@ -205,7 +182,7 @@ def main() -> None:
 
     try:
         print(f"Solving {task.instance_id}...")
-        result = orchestrator.solve(task.instance_id, USER_PROMPT)
+        result = orchestrator.solve(task.instance_id, USER_PROMPT, "swebench")
         result.benchmark = "swebench"
 
         # Save output

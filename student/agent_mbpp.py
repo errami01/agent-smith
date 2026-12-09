@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 import json
 import argparse
 import sys
+from pathlib import Path
 
 from student.schema import MBPPTaskInput, SolutionOutput, SandboxConfig
 from student.llm_client import LLMClient
@@ -14,11 +15,8 @@ def main() -> None:
     MBPP_SYSTEM_PROMPT = """You are an expert Python programmer agent.
         Your goal is to solve the provided programming task.
         Code: Write a Python code block using the tool calling format.
-        If all tests passed, call final_answer(answer=...) inside a ```python
-        block and pass the complete Python function code as a string.
-        TOOLS:
-        - run_tests(): Runs the tests provided in the task description.
-        - final_answer(answer:str): Call this after all tests passed.
+        If all tests passed, call final_answer(answer=...).
+        Your "Thought" section must be at most 1–2 short sentences.
         FORMAT:
         Always wrap ALL Python code (including final_answer) in a block:
         ```python
@@ -87,7 +85,8 @@ def main() -> None:
     #     sandbox.run_code("# capture state"), # Simplified for logic
     #     task.test_list
     # )
-    sandbox.connect_mcp("mcp_tools_mbpp.py")
+    mcp_script = Path(__file__).parent / "mcp_tools_mbpp.py"
+    sandbox.connect_mcp(str(mcp_script))
     orchestrator = Orchestrator(
         llm=llm,
         sandbox=sandbox,
@@ -108,8 +107,9 @@ def main() -> None:
     print("orchestrator")
     result: SolutionOutput
     result = orchestrator.solve(
-        str(task.task_id),
-        problem_description
+        str(task.task_id), 
+        problem_description,
+        "mbpp"
     )
     # sandbox.close()
     # print("after orchestrator")

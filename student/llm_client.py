@@ -37,7 +37,8 @@ class LLMClient:
         payload = {
             "model": self.model_name,
             "messages": messages,
-            "temperature": 0.5  # Coding agents require determinism
+            "stop": stop_sequences or ["Observation:", "<end_code>"],
+            "temperature": 0.0,  # Coding agents require determinism
         }
         if not self.disable_stop:
             payload["stop"] = stop_sequences or ["Observation:", "<end_code>"]

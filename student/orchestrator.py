@@ -76,22 +76,8 @@ class Orchestrator:
         )
         return text[:half] + notice + text[-half:]
 
-    def _check_token_limits(
-        self, running_in: int, running_out: int
-    ) -> Optional[str]:
-        if (
-            self.max_input_tokens is not None
-            and running_in >= self.max_input_tokens
-        ):
-            return f"Input token limit ({self.max_input_tokens}) reached."
-        if (
-            self.max_output_tokens is not None
-            and running_out >= self.max_output_tokens
-        ):
-            return f"Output token limit ({self.max_output_tokens}) reached."
-        return None
-
-    def solve(self, task_id: str, problem_desc: str) -> SolutionOutput:
+    def solve(self, task_id: str, problem_desc: str,
+              agent: str) -> SolutionOutput:
         print(self.full_system_prompt)
         print(problem_desc)
         # exit()
@@ -117,9 +103,10 @@ class Orchestrator:
                 break
 
             # Build the token-optimized message history
-            context_to_send = self._build_optimized_context(
-                messages, keep_last_n=2
-            )
+            context_to_send = messages
+            if(agent == "swebench"):
+                context_to_send = self._build_optimized_context(
+                    messages, keep_last_n=2)
             # 1. Get LLM Response (Thought + Code)
             step_metrics = self.llm.request(context_to_send, i)
             running_input_tokens += step_metrics.input_tokens
@@ -227,7 +214,8 @@ class Orchestrator:
             return repr(stripped)
 
     def _extract_xml_tool_calls(self, text: str) -> Optional[str]:
-        """Converts <tool_call> XML blocks to Python calls."""
+        """Converts <tool_call>name<arg_key>k</arg_key><arg_value>v
+        </arg_value> to Python."""
         if "<tool_call>" not in text:
             return None
 

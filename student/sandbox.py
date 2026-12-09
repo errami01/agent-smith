@@ -226,7 +226,7 @@ class Sandbox:
         tools_result = self.loop.run_until_complete(self.session.list_tools())
         tools = getattr(tools_result, 'tools', tools_result)
 
-        manual = "AVAILABLE TOOLS (Call these as Python functions):\n"
+        manual = "AVAILABLE FUNCTIONS (Use these as Python functions inside a markdown block):\n"
         for tool in tools:
             # tool.name, tool.description, and tool.inputSchema are standard
             # MCP fields
