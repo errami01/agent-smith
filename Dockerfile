@@ -12,9 +12,9 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 ENV PATH="/root/.local/bin/:/root/.cargo/bin:$PATH"
 
 # Copy your student code
-WORKDIR /app
+WORKDIR /testbed
 # Copy dependency files first (for caching)
-COPY pyproject.toml uv.lock mcp_tools_mbpp.py mcp_tools_swebench.py ./
+COPY pyproject.toml uv.lock ./
 COPY student/ ./student/
 RUN uv sync --no-dev
 

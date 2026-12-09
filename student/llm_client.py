@@ -42,7 +42,7 @@ class LLMClient:
         start_time = time.time()
         retries = 0
         
-        while retries < len(self.api_keys) * 2:
+        while retries < len(self.api_keys) * 3:
             try:
                 with httpx.Client(timeout=60.0) as client:
                     response = client.post(
@@ -52,9 +52,10 @@ class LLMClient:
                     )
                 
                 if response.status_code == 429:  # Rate limit
+                    print(response.text)
                     retry_after = float(response.headers.get("retry-after", 10))
                     print(f"Rate limit (429), waiting {retry_after}s...")
-                    time.sleep(min(retry_after + 1, 60))
+                    time.sleep(min(retry_after + 5, 60))
                     self._rotate_key()
                     retries += 1
                     continue

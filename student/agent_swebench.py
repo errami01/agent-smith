@@ -3,26 +3,54 @@ import json
 import sys
 import argparse
 import subprocess
-from student.schema import SWEBenchTaskInput, SolutionOutput, SandboxConfig
+from student.schema import SWEBenchTaskInput, SandboxConfig
 from student.orchestrator import Orchestrator
 from student.llm_client import LLMClient
 from student.sandbox import Sandbox
 from dotenv import load_dotenv
+from pathlib import Path
 
-def setup_git_safety():
-    """Fixes 'detected dubious ownership' by marking the repo as safe."""
-    try:
-        subprocess.run(["git", "config", "--global", "--add", "safe.directory", "/testbed"], check=True)
-    except Exception as e:
-        print(f"Warning: Could not set git safe directory: {e}")
+def start_swebench_container(docker_image: str) -> str:
+    """Spins up the SWE-bench container in the background and returns its ID."""
+    print(f"Starting Docker container: {docker_image}...")
+    # Run container in detached mode so it stays alive
+    result = subprocess.run(
+        ["docker", "run", "-d", "--rm", docker_image, "sleep", "infinity"],
+        capture_output=True, text=True, check=True
+    )
+    container_id = result.stdout.strip()
+    print(f"Container started: {container_id}")
+    return container_id
+
+def stop_swebench_container(container_id: str):
+    """Stops and removes the SWE-bench container."""
+    if container_id:
+        print(f"Stopping Docker container: {container_id}...")
+        subprocess.run(["docker", "rm", "-f", container_id], capture_output=True)
+
+# def setup_git_safety():
+#     """Fixes 'detected dubious ownership' by marking the repo as safe."""
+#     try:
+#         subprocess.run(["git", "config", "--global", "--add", "safe.directory", "/testbed"], check=True)
+#     except Exception as e:
+#         print(f"Warning: Could not set git safe directory: {e}")
+
+def extract_test_command(eval_script: str) -> str:
+    """Extracts the fast pytest/unittest line from the bulky SWE-bench eval_script."""
+    for line in eval_script.splitlines():
+        line = line.strip()
+        # Look for the actual test runner line (pytest, python -m unittest, etc.)
+        if line.startswith(("pytest", "python -m pytest", "python -m unittest", "tox", "./tests")):
+            return line
+    return "pytest"  # Fallback
 
 def main() -> None:
-    setup_git_safety()
+    # setup_git_safety()
     parser = argparse.ArgumentParser(description="Agent Smith SWE-bench Agent")
     parser.add_argument("--task-file", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--model-name", required=True)
-    parser.add_argument("--provider-url", required=True)
+    parser.add_argument("--model-name", default="qwen/qwen3.8-27b")
+    parser.add_argument("--provider-url", default="https://api.groq.com/openai/v1/chat/completions")
     args = parser.parse_args()
     # Load the variables from the .env file
     load_dotenv()
@@ -46,6 +74,8 @@ def main() -> None:
 
     with open(args.task_file, "r") as f:
         task = SWEBenchTaskInput(**json.load(f))
+    container_id = start_swebench_container(task.docker_image)
+    os.environ["ACTIVE_SWEBENCH_CONTAINER"] = container_id
     llm = LLMClient(args.model_name, args.provider_url, api_keys)
     # Configuration for SWE-bench (Higher limits than MBPP)
     config = SandboxConfig(
@@ -54,26 +84,26 @@ def main() -> None:
     )
     os.environ["SWE_EVAL_SCRIPT"] = task.eval_script
     sandbox = Sandbox(config)
-    sandbox.connect_mcp("mcp_tools_swebench.py")
+    mcp_script = Path(__file__).parent / "mcp_tools_swebench.py"
+    sandbox.connect_mcp(str(mcp_script))
+    fast_test_cmd = extract_test_command(task.eval_script)
     SWE_PROMPT = f"""You are Agent Smith, a code agent fixing a SWE-bench repository.
     Rules:
     - Work through Thought -> Code -> Observation.
     - Every assistant turn must contain exactly one executable Python code block.
-    - Use search_code/list_files/read_file before editing so the trace shows genuine exploration.
+    - Run `run_command(command="{fast_test_cmd}")` first to reproduce the bug and see the exact failing test and traceback.
+    - Use search_code/list_files/read_file to fix the bug.
     - Make the smallest correct patch. Prefer edit_file for exact replacements.
-    - Use run_tests() or focused run_command(...) checks after editing.
+    - Use run_tests() or focused  checks after editing.
     - When solved, call final_answer(get_patch()).
-    - Do not use external sources, GitHub issues, pull requests, or memorized patches.
-    - Do not submit an empty patch.
     Example exploration:
     ```python
-    print(search_code(pattern="validate", file_pattern="\\.py$"))
+    search_code(pattern="validate", file_pattern="\\.py$"))
     ```
     <end_code>
 
     Example final step:
     ```python
-    print(run_tests())
     final_answer(get_patch())
     ```
     <end_code>
@@ -109,7 +139,8 @@ def main() -> None:
     
     finally:
         # Always clean up, even if the agent crashes
-        cleanup_workspace()
+        # cleanup_workspace()
+        stop_swebench_container(container_id)
 
 def cleanup_workspace():
     """Requirement: Clean up the environment after execution"""

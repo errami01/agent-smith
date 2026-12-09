@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional, Union, Literal
+from typing import List, Optional, Literal
 from pydantic import BaseModel, Field
 
 
@@ -23,7 +23,8 @@ class SandboxConfig(BaseModel):
     max_execution_time_seconds: int = 30
     max_memory_mb: int = 512
 
-# --- V.3 & V.4 Task Inputs (Page 15/19 & 18/22) ---
+
+# --- Task Inputs ---
 class MBPPTaskInput(BaseModel):
     task_id: int
     task_definition: str
@@ -41,7 +42,7 @@ class SWEBenchTaskInput(BaseModel):
     repo: str = ""
 
 
-# --- V.5.3 Agent Output & Metrics ---
+# --- Agent Output & Metrics ---
 class StepMetrics(BaseModel):
     """Metrics for a single agent step (Thought -> Code -> Observation)."""
     step: int = Field(..., description="1-indexed iteration number")
@@ -62,7 +63,8 @@ class SolutionOutput(BaseModel):
     task_id: str
     benchmark: Literal["mbpp", "swebench"]
     success: bool
-    solution: str = Field(..., description="Python code for MBPP, git patch for SWE-bench")
+    solution: str = Field(
+        ..., description="Python code for MBPP, git patch for SWE-bench")
     system_prompt: str
     iterations: int
     total_requests: int

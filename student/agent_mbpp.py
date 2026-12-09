@@ -36,8 +36,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--task-file", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--model-name", required=True)
-    parser.add_argument("--provider-url", required=True)
+    parser.add_argument("--model-name", default="qwen/qwen3.8-27b")
+    parser.add_argument("--provider-url", default="https://api.groq.com/openai/v1/chat/completions")
     args = parser.parse_args()
     # Load the variables from the .env file
     load_dotenv()

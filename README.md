@@ -66,7 +66,7 @@ docker run -it --rm \
 ```
 - Inside the container run the command
 ```Bash
-uv run python -m student.agent_swebench   --task-file /swebench_task.json   --output test_solution.json   --model-name "qwen/qwen3.8-27b"   --provider-url "https://api.groq.com/openai/v1/chat/completions"
+uv run python -m student.agent_swebench   --task-file /swebench_task.json   --output /cache/solution.json   --model-name "qwen/qwen3.8-27b"   --provider-url "https://api.groq.com/openai/v1/chat/completions"
 ```
 Example of swebech task:
 ```json

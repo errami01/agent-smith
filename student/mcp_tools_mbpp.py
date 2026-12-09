@@ -15,16 +15,6 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
     return Toolset.edit_file(filepath, old_str, new_str)
 
 @mcp.tool()
-def list_files(directory: str = "/testbed", pattern: str = ".*") -> str:
-    """List files in directory."""
-    return Toolset.list_files(directory, pattern)
-
-@mcp.tool()
-def search_code(pattern: str, file_pattern: str = ".*") -> str:
-    """Search for code pattern."""
-    return Toolset.search_code(pattern, file_pattern)
-
-@mcp.tool()
 def run_tests(code: str, tests: List[str]) -> str:
     """
     Executes code followed by a series of assert statements.

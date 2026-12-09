@@ -6,8 +6,9 @@ from typing import Optional
 mcp = FastMCP("SweBenchTools")
 
 @mcp.tool()
-def read_file(filepath: str, start_line: int = 1, end_line: Optional[int] = None) -> str:
-    """Read a file with line numbers."""
+def read_file(filepath: str, start_line: int = 1, end_line: Optional[int] = 100) -> str:
+    """Read a portion of a file with line numbers (max 100 lines recommended per read).
+    Use start_line and end_line to inspect specific sections of large files."""
     return SweBenchTools.read_file(filepath=filepath, start_line=start_line, end_line=end_line)
 
 @mcp.tool()
@@ -16,9 +17,10 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
     return SweBenchTools.edit_file(filepath, old_str, new_str)
 
 @mcp.tool()
-def list_files(directory: str = "/testbed", pattern: str = ".*") -> str:
-    """List files in directory."""
-    return SweBenchTools.list_files(directory, pattern)
+def list_files(directory: str = SweBenchTools.ROOT, pattern: str = ".*") -> str:
+    """List files in directory. Always specify a pattern when searching for
+     specific file types to save tokens (e.g., '.py$' for Python files)."""
+    return SweBenchTools.list_files(directory=directory, pattern=pattern)
 
 @mcp.tool()
 def search_code(pattern: str, file_pattern: str = ".*") -> str:
@@ -34,7 +36,7 @@ def run_tests() -> str:
     return SweBenchTools.run_tests()
 
 @mcp.tool()
-def run_command(command: str, workdir: str = f"/testbed"):
+def run_command(command: str, workdir: str = SweBenchTools.ROOT):
     """Executes a shell command in the specified directory."""
     return SweBenchTools.run_command(command,workdir)
 

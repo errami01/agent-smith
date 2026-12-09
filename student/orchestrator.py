@@ -1,6 +1,7 @@
 import re
 import time
-from typing import List, Optional, Tuple
+import json
+from typing import List, Optional, Tuple, Dict
 from student.schema import SolutionOutput, StepMetrics
 from student.sandbox import Sandbox
 from student.llm_client import LLMClient
@@ -48,7 +49,12 @@ class Orchestrator:
            return match.group(1).strip(), (
                 "Warning: Code block was malformed (missing closing ```), "
                 "but was interpreted anyway. Always close blocks with ```."
-            ) 
+            )
+        # 3. XML <tool_call>...<arg_key> format
+        xml_code = self._extract_xml_tool_calls(text)
+        if xml_code:
+            return xml_code, None
+
 
         return None, None
 
@@ -61,7 +67,7 @@ class Orchestrator:
         notice = (
             f"\n\n... [Tool output was truncated due to size limits: "
             f"{omitted} chars omitted out of {len(text)}. "
-            f"Use read_file with start_line/end_line or narrower search_code.] ...\n\n"
+            f"Narrow your search.] ...\n\n"
         )
         return text[:half] + notice + text[-half:]
 
@@ -80,8 +86,10 @@ class Orchestrator:
         success = False
 
         for i in range(1, self.max_iterations + 1):
+            # Build the token-optimized message history
+            context_to_send = self._build_optimized_context(messages, keep_last_n=2)
             # 1. Get LLM Response (Thought + Code)
-            step_metrics = self.llm.request(messages, i)
+            step_metrics = self.llm.request(context_to_send, i)
             print(f"llm:\n{step_metrics.llm_output}")
             # 2. Extract Code
             code, format_warning = self._extract_code(step_metrics.llm_output)
@@ -112,7 +120,8 @@ class Orchestrator:
             if "FINAL_ANSWER_TRIGGERED:" in observation:
                 candidate = observation.split("FINAL_ANSWER_TRIGGERED:", 1)[1].strip()
                 if not candidate:
-                    observation = "Error: Empty final_answer. Edit the repository files and verify tests before calling final_answer(get_patch())."
+                    observation = "Error: Empty final_answer. Edit the repository"\
+                        " files and verify tests before calling final_answer(get_patch())."
                     step_metrics.sandbox_output = observation
                 else:
                     success = True
@@ -136,3 +145,87 @@ class Orchestrator:
             total_time_seconds=time.time() - start_time,
             steps=steps
         )
+
+    def _parse_arg_value(self, raw_val: str) -> str:
+        """Converts a raw XML arg value into a safe Python literal string."""
+        stripped = raw_val.strip()
+        try:
+            # Handles numbers (1, 50), booleans (true/false), lists, dicts
+            parsed = json.loads(stripped)
+            return repr(parsed)
+        except json.JSONDecodeError:
+            # Falls back to safely quoted string (e.g., 'ls /testbed')
+            return repr(stripped)
+
+
+    def _extract_xml_tool_calls(self, text: str) -> Optional[str]:
+        """Converts <tool_call>name<arg_key>k</arg_key><arg_value>v</arg_value> to Python."""
+        if "<tool_call>" not in text:
+            return None
+
+        # Handle case where stop_sequences stripped the closing </tool_call>
+        normalized = text
+        if normalized.count("<tool_call>") > normalized.count("</tool_call>"):
+            normalized += "</tool_call>"
+
+        blocks = re.findall(r"<tool_call>(.*?)</tool_call>", normalized, re.DOTALL)
+        if not blocks:
+            return None
+
+        python_calls: List[str] = []
+        arg_pattern = re.compile(
+            r"<arg_key>(.*?)</arg_key>\s*<arg_value>(.*?)</arg_value>",
+            re.DOTALL,
+        )
+
+        for block in blocks:
+            # Function name is everything before the first <arg_key>
+            name_part = block.split("<arg_key>", 1)[0].strip()
+            if not re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", name_part):
+                continue
+
+            args: List[str] = []
+            for key, val in arg_pattern.findall(block):
+                clean_key = key.strip()
+                py_val = self._parse_arg_value(val)
+                args.append(f"{clean_key}={py_val}")
+
+            python_calls.append(f"{name_part}({', '.join(args)})")
+
+        return "\n".join(python_calls) if python_calls else None
+
+    def _build_optimized_context(
+            self,
+            messages: List[Dict[str, str]],
+            keep_last_n: int = 2
+        ) -> List[Dict[str, str]]:
+            """
+            Keeps the System Prompt, User Task, and all Assistant thoughts/code intact,
+            but truncates older Observation messages beyond the last N turns to save tokens.
+            """
+            if len(messages) <= 2 + (keep_last_n * 2):
+                return messages
+
+            optimized = []
+            # Always keep System Prompt (idx 0) and Initial Task (idx 1)
+            optimized.append(messages[0])
+            optimized.append(messages[1])
+
+            # The remaining messages are alternating: Assistant -> User (Observation)
+            history = messages[2:]
+            
+            # Calculate the cutoff index (each turn is 2 messages: assistant + user)
+            cutoff = len(history) - (keep_last_n * 2)
+
+            for idx, msg in enumerate(history):
+                # If it's an older User message (Observation) before the cutoff:
+                if idx < cutoff and msg["role"] == "user":
+                    # Keep a tiny placeholder instead of the massive file/test dump
+                    optimized.append({
+                        "role": "user",
+                        "content": "Observation: [Previous output truncated to save tokens.]"
+                    })
+                else:
+                    optimized.append(msg)
+
+            return optimized
