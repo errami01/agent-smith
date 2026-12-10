@@ -107,7 +107,7 @@ def main() -> None:
     print("orchestrator")
     result: SolutionOutput
     result = orchestrator.solve(
-        str(task.task_id), 
+        str(task.task_id),
         problem_description,
         "mbpp"
     )

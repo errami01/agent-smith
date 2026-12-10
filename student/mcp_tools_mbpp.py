@@ -1,6 +1,6 @@
 from mcp.server.fastmcp import FastMCP
 from student.tools import Toolset
-from typing import Optional, List
+from typing import List
 
 mcp = FastMCP("MbppTools")
 

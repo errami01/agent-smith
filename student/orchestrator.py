@@ -104,7 +104,7 @@ class Orchestrator:
 
             # Build the token-optimized message history
             context_to_send = messages
-            if(agent == "swebench"):
+            if (agent == "swebench"):
                 context_to_send = self._build_optimized_context(
                     messages, keep_last_n=2)
             # 1. Get LLM Response (Thought + Code)
@@ -132,11 +132,6 @@ class Orchestrator:
                         "```python ... ```."
                     )
                 steps.append(step_metrics)
-                error = self._check_token_limits(
-                    running_input_tokens, running_output_tokens
-                )
-                if error:
-                    break
                 messages.append(
                     {"role": "assistant", "content": step_metrics.llm_output}
                 )
@@ -172,13 +167,6 @@ class Orchestrator:
                     success = True
                     final_solution = candidate
                     break
-
-            error = self._check_token_limits(
-                running_input_tokens, running_output_tokens
-            )
-            if error:
-                break
-
             # 4. Feed back to loop
             messages.append(
                 {"role": "assistant", "content": step_metrics.llm_output}

@@ -190,11 +190,23 @@ class Sandbox:
             self.namespace[tool.name] = self._create_tool_wrapper(tool.name)
 
     async def _async_connect_server(self, url: str) -> None:
-        read, write, _ = await self.exit_stack.enter_async_context(
-            streamablehttp_client(url))
-        self.session = await self.exit_stack.enter_async_context(
-            ClientSession(read, write))
-        await self.session.initialize()
+        for attempt in range(20):
+            try:
+                read, write, _ = await self.exit_stack.enter_async_context(
+                    streamablehttp_client(url))
+                self.session = await self.exit_stack.enter_async_context(
+                    ClientSession(read, write))
+                await self.session.initialize()
+                return
+            except (Exception, asyncio.CancelledError):
+                try:
+                    await self.exit_stack.aclose()
+                except (Exception, asyncio.CancelledError):
+                    pass
+                self.exit_stack = AsyncExitStack()
+                if attempt == 19:
+                    raise
+                await asyncio.sleep(0.5)
 
     def _create_tool_wrapper(self, tool_name: str):
         def wrapper(*args, **kwargs):
@@ -226,7 +238,10 @@ class Sandbox:
         tools_result = self.loop.run_until_complete(self.session.list_tools())
         tools = getattr(tools_result, 'tools', tools_result)
 
-        manual = "AVAILABLE FUNCTIONS (Use these as Python functions inside a markdown block):\n"
+        manual = (
+            "AVAILABLE FUNCTIONS (Use these as Python functions "
+            "inside a markdown block):\n"
+        )
         for tool in tools:
             # tool.name, tool.description, and tool.inputSchema are standard
             # MCP fields

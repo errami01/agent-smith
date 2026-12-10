@@ -52,20 +52,23 @@ def stop_swebench_container(container_id: str):
 def extract_test_command(eval_script: str) -> str:
     """
     Extracts the exact test execution command sitting between
-    '>>>>> Start Test Output' and '>>>>> End Test Output' in SWE-bench eval scripts.
+    '>>>>> Start Test Output' and '>>>>> End Test Output' in SWE-bench
+    eval scripts.
     """
     lines = eval_script.splitlines()
     for i, line in enumerate(lines):
         if ">>>>> Start Test Output" in line and i + 1 < len(lines):
             # Return the line right after Start Test Output
             test_cmd = lines[i + 1].strip()
-            if test_cmd and not test_cmd.startswith(": '>>>>> End Test Output"):
+            if (test_cmd and
+                    not test_cmd.startswith(": '>>>>> End Test Output")):
                 return test_cmd
 
     # Fallback if markers aren't present
     for line in lines:
         line = line.strip()
-        if any(k in line for k in ("pytest", "bin/test", "runtests.py", "manage.py test")):
+        markers = ("pytest", "bin/test", "runtests.py", "manage.py test")
+        if any(k in line for k in markers):
             return line
     return "pytest"
 
@@ -141,19 +144,44 @@ def main() -> None:
     mcp_script = Path(__file__).parent / "mcp_tools_swebench.py"
     sandbox.connect_mcp(str(mcp_script))
     fast_test_cmd = extract_test_command(task.eval_script)
-    SWE_PROMPT = f"""You are Agent Smith, a code agent fixing a SWE-bench repository.
-    Rules:
-    - Work through Thought -> Code -> Observation.
-    - Every assistant turn must contain exactly one executable Python code block.
-    - Run `run_tests()` first to reproduce the bug and see the exact failing test and traceback.
-    - Use search_code/list_files/read_file to fix the bug.
-    - Make the smallest correct patch. Prefer edit_file for exact replacements.
-    - Use run_tests() or focused  checks after editing.
-    - When solved, call final_answer(get_patch()).
-    Example exploration:
-    ```python
-    search_code(pattern="validate", file_pattern="\\.py$"))
-    ```
+
+    if args.prompt_variant == "baseline":
+        SWE_PROMPT = f"""You are Agent Smith, fixing a SWE-bench repository.
+        Rules:
+        - Work through Thought -> Code -> Observation.
+        - Every assistant turn must contain one executable Python block.
+        - Do NOT use native tool/function calling. Write plain text
+            with a ```python ... ``` markdown code block.
+        -  Run `run_tests()` first to reproduce the bug and see the
+          exact failing test and traceback.
+        - Use search_code/list_files/read_file to fix the bug.
+        - Make the smallest correct patch. Prefer edit_file for
+            exact replacements.
+        - Use run_tests() or focused checks after editing.
+        - When solved, call final_answer(get_patch()).
+
+            Example final step:
+            ```python
+            final_answer(get_patch())
+            ```"""
+    else:
+        SWE_PROMPT = """You are Agent Smith, a code agent fixing a
+        SWE-bench repository.
+        Rules:
+        - Work through Thought -> Code -> Observation.
+        - Every assistant turn must contain exactly one executable
+          Python code block.
+        - Run `run_tests()` first to reproduce the bug and see the
+          exact failing test and traceback.
+        - Use search_code/list_files/read_file to fix the bug.
+        - Make the smallest correct patch. Prefer edit_file for exact
+          replacements.
+        - Use run_tests() or focused  checks after editing.
+        - When solved, call final_answer(get_patch()).
+        Example exploration:
+        ```python
+        search_code(pattern="validate", file_pattern="\\.py$"))
+        ```
 
     Example final step:
     ```python
